@@ -1,0 +1,149 @@
+// SmartSpend AI - Google Authentication Controller
+
+import jwt from 'jsonwebtoken';
+import User from '../models/User.js';
+import { isGoogleOAuthConfigured, verifyGoogleIdToken } from '../config/oauth.js';
+
+const isJwtConfigured = () => {
+  const secret = process.env.JWT_SECRET || '';
+  return Boolean(secret && secret !== 'YOUR_LONG_RANDOM_SECRET');
+};
+
+const generateAuthToken = (user) => {
+  return jwt.sign(
+    {
+      email: user.email,
+      authProvider: user.authProvider,
+    },
+    process.env.JWT_SECRET,
+    {
+      subject: user._id.toString(),
+      expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+      issuer: 'smartspend-ai-api',
+      audience: 'smartspend-ai-client',
+    }
+  );
+};
+
+export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => async (req, res) => {
+  try {
+    const { idToken } = req.body || {};
+
+    if (typeof idToken !== 'string' || !idToken.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Google ID token is required',
+      });
+    }
+
+    if (!isJwtConfigured() || (verifyToken === verifyGoogleIdToken && !isGoogleOAuthConfigured())) {
+      return res.status(500).json({
+        success: false,
+        message: 'Authentication service is not properly configured',
+      });
+    }
+
+    let payload;
+    try {
+      payload = await verifyToken(idToken.trim());
+    } catch {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired Google ID token',
+      });
+    }
+
+    if (!payload || !payload.sub || !payload.email) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unable to verify Google account identity',
+      });
+    }
+
+    if (payload.email_verified !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Google account email must be verified',
+      });
+    }
+
+    const googleId = String(payload.sub).trim();
+    const normalizedEmail = String(payload.email).trim().toLowerCase();
+    const resolvedName =
+      typeof payload.name === 'string' && payload.name.trim()
+        ? payload.name.trim()
+        : normalizedEmail.split('@')[0];
+    const profilePicture = typeof payload.picture === 'string' ? payload.picture : '';
+
+    let user = await User.findOne({
+      $or: [{ googleId }, { email: normalizedEmail }],
+    });
+
+    if (!user) {
+      user = await User.create({
+        name: resolvedName,
+        email: normalizedEmail,
+        googleId,
+        profilePicture,
+        authProvider: 'google',
+      });
+    } else {
+      if (user.googleId && user.googleId !== googleId) {
+        return res.status(409).json({
+          success: false,
+          message: 'Account conflict detected for this email address',
+        });
+      }
+
+      if (!user.googleId) {
+        user.googleId = googleId;
+      }
+      if (resolvedName && user.name !== resolvedName) {
+        user.name = resolvedName;
+      }
+      if (profilePicture && user.profilePicture !== profilePicture) {
+        user.profilePicture = profilePicture;
+      }
+
+      if (user.isModified()) {
+        await user.save();
+      }
+    }
+
+    const token = generateAuthToken(user);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Google login successful',
+      token,
+      user: {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        profilePicture: user.profilePicture,
+      },
+    });
+  } catch (error) {
+    if (error && error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this email or Google ID already exists',
+      });
+    }
+
+    if (error && error.name === 'ValidationError') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid user profile data',
+      });
+    }
+
+    console.error('Google authentication error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Authentication failed. Please try again later.',
+    });
+  }
+};
+
+export const googleAuth = createGoogleAuthHandler();
