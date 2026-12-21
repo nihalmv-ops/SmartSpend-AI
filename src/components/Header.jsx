@@ -1,18 +1,24 @@
 // SmartSpend AI - Header Component
 
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { Search, Bell, Menu, WalletCards, Plus, LogOut, LogIn } from 'lucide-react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Bell, Menu, WalletCards, Plus, LogOut } from 'lucide-react';
+import useAuth from '../context/useAuth';
 
-export default function Header({
-  onMenuClick,
-  onOpenAddModal,
-  user,
-  onLogout,
-}) {
-  const avatarLetter = user?.avatar || (user?.name ? user.name[0].toUpperCase() : 'N');
-  const userName = user?.name || 'Nihal';
-  const userRole = user?.role || 'Personal Account';
+export default function Header({ onMenuClick, onOpenAddModal }) {
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const [imageError, setImageError] = useState(false);
+
+  const userName = user?.name || 'User';
+  const userEmail = user?.email || '';
+  const avatarLetter = userName.charAt(0).toUpperCase();
+  const showProfileImage = Boolean(user?.profilePicture && !imageError);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-xs sm:px-6 lg:px-8">
@@ -73,45 +79,46 @@ export default function Header({
 
         <div className="h-6 w-px bg-slate-200" />
 
-        {user ? (
+        {user && (
           <div className="flex items-center gap-2.5 pl-1">
             <div className="flex items-center gap-2.5">
-              <div
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 font-semibold text-white shadow-xs"
-                aria-hidden="true"
-              >
-                {avatarLetter}
-              </div>
-              <div className="hidden text-left sm:block">
-                <div className="text-sm font-semibold text-slate-800 leading-tight">
+              {showProfileImage ? (
+                <img
+                  src={user.profilePicture}
+                  alt={userName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setImageError(true)}
+                  className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover shadow-xs"
+                />
+              ) : (
+                <div
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 font-semibold text-white shadow-xs"
+                  aria-hidden="true"
+                >
+                  {avatarLetter}
+                </div>
+              )}
+              <div className="hidden text-left sm:block max-w-[160px] lg:max-w-[200px]">
+                <div className="truncate text-sm font-semibold text-slate-800 leading-tight">
                   {userName}
                 </div>
-                <div className="text-[11px] font-medium text-slate-400">
-                  {userRole}
+                <div className="truncate text-[11px] font-medium text-slate-400">
+                  {userEmail}
                 </div>
               </div>
             </div>
 
-            {onLogout && (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 transition-colors"
-                title="Log out"
-                aria-label="Log out"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 transition-colors"
+              title="Log out"
+              aria-label="Log out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Logout</span>
+            </button>
           </div>
-        ) : (
-          <Link
-            to="/login"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors shadow-xs"
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            <span>Sign In</span>
-          </Link>
         )}
       </div>
     </header>

@@ -6,20 +6,15 @@ const STORAGE_KEY_TRANSACTIONS = 'smartspend_transactions';
 const STORAGE_KEY_BUDGET = 'smartspend_budget';
 const STORAGE_KEY_CATEGORIES = 'smartspend_categories';
 const STORAGE_KEY_USER = 'smartspend_user';
+const STORAGE_KEY_TOKEN = 'smartspend_token';
 
 export const STORAGE_KEYS = {
   TRANSACTIONS: STORAGE_KEY_TRANSACTIONS,
   BUDGET: STORAGE_KEY_BUDGET,
   CATEGORIES: STORAGE_KEY_CATEGORIES,
   USER: STORAGE_KEY_USER,
+  TOKEN: STORAGE_KEY_TOKEN,
   SETTINGS: 'smartspend_settings',
-};
-
-export const DEFAULT_USER = {
-  name: 'Nihal',
-  email: 'nihal@smartspend.ai',
-  role: 'Personal Account',
-  avatar: 'N',
 };
 
 export const DEFAULT_TRANSACTIONS = [
@@ -184,10 +179,48 @@ export const saveCategories = (categories) => {
   }
 };
 
+export const getAuthToken = () => {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return null;
+    }
+    return localStorage.getItem(STORAGE_KEY_TOKEN) || null;
+  } catch (error) {
+    console.warn('Error loading auth token from LocalStorage:', error);
+    return null;
+  }
+};
+
+export const saveAuthToken = (token) => {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return;
+    }
+    if (token) {
+      localStorage.setItem(STORAGE_KEY_TOKEN, token);
+    } else {
+      localStorage.removeItem(STORAGE_KEY_TOKEN);
+    }
+  } catch (error) {
+    console.error('Error saving auth token to LocalStorage:', error);
+  }
+};
+
+export const removeAuthToken = () => {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return;
+    }
+    localStorage.removeItem(STORAGE_KEY_TOKEN);
+  } catch (error) {
+    console.error('Error removing auth token from LocalStorage:', error);
+  }
+};
+
 export const getUser = () => {
   try {
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-      return DEFAULT_USER;
+      return null;
     }
     const data = localStorage.getItem(STORAGE_KEY_USER);
     if (data !== null) {
@@ -196,10 +229,10 @@ export const getUser = () => {
         return parsed;
       }
     }
-    return DEFAULT_USER;
+    return null;
   } catch (error) {
     console.warn('Error loading user from LocalStorage:', error);
-    return DEFAULT_USER;
+    return null;
   }
 };
 
@@ -227,6 +260,11 @@ export const removeUser = () => {
   } catch (error) {
     console.error('Error removing user from LocalStorage:', error);
   }
+};
+
+export const clearAuthStorage = () => {
+  removeAuthToken();
+  removeUser();
 };
 
 export const formatDisplayDate = (dateStr) => {

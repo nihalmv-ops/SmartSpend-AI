@@ -23,6 +23,7 @@ export default class ErrorBoundary extends React.Component {
       localStorage.removeItem('smartspend_budget');
       localStorage.removeItem('smartspend_categories');
       localStorage.removeItem('smartspend_user');
+      localStorage.removeItem('smartspend_token');
       localStorage.removeItem('smartspend_settings');
     } catch (e) {
       console.warn('Could not clear localStorage:', e);
