@@ -161,7 +161,8 @@ export default function App() {
                       {user && (
                         <div className="mt-6 flex flex-col gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex items-center gap-3.5 min-w-0">
-                            {user.profilePicture ? (
+                            {typeof user.profilePicture === 'string' &&
+                            /^https?:\/\//i.test(user.profilePicture) ? (
                               <img
                                 src={user.profilePicture}
                                 alt={user.name}

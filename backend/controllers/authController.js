@@ -4,9 +4,11 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { isGoogleOAuthConfigured, verifyGoogleIdToken } from '../config/oauth.js';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const isJwtConfigured = () => {
   const secret = process.env.JWT_SECRET || '';
-  return Boolean(secret && secret !== 'YOUR_LONG_RANDOM_SECRET');
+  return Boolean(secret && secret !== 'YOUR_LONG_RANDOM_SECRET' && secret.length >= 16);
 };
 
 const generateAuthToken = (user) => {
@@ -14,9 +16,11 @@ const generateAuthToken = (user) => {
     {
       email: user.email,
       authProvider: user.authProvider,
+      tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
     },
     process.env.JWT_SECRET,
     {
+      algorithm: 'HS256',
       subject: user._id.toString(),
       expiresIn: process.env.JWT_EXPIRES_IN || '7d',
       issuer: 'smartspend-ai-api',
@@ -25,9 +29,23 @@ const generateAuthToken = (user) => {
   );
 };
 
+const formatSafeUser = (user) => ({
+  id: user._id.toString(),
+  name: user.name,
+  email: user.email,
+  profilePicture: user.profilePicture || '',
+});
+
 export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => async (req, res) => {
   try {
-    const { idToken } = req.body || {};
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid request body',
+      });
+    }
+
+    const { idToken } = req.body;
 
     if (typeof idToken !== 'string' || !idToken.trim()) {
       return res.status(400).json({
@@ -69,11 +87,22 @@ export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => as
 
     const googleId = String(payload.sub).trim();
     const normalizedEmail = String(payload.email).trim().toLowerCase();
+
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Google account email format is invalid',
+      });
+    }
+
     const resolvedName =
       typeof payload.name === 'string' && payload.name.trim()
         ? payload.name.trim()
         : normalizedEmail.split('@')[0];
-    const profilePicture = typeof payload.picture === 'string' ? payload.picture : '';
+    const profilePicture =
+      typeof payload.picture === 'string' && /^https?:\/\//i.test(payload.picture)
+        ? payload.picture
+        : '';
 
     let user = await User.findOne({
       $or: [{ googleId }, { email: normalizedEmail }],
@@ -88,6 +117,13 @@ export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => as
         authProvider: 'google',
       });
     } else {
+      if (user.authProvider !== 'google' && !user.googleId) {
+        return res.status(409).json({
+          success: false,
+          message: 'An account with this email already exists using password login',
+        });
+      }
+
       if (user.googleId && user.googleId !== googleId) {
         return res.status(409).json({
           success: false,
@@ -95,9 +131,6 @@ export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => as
         });
       }
 
-      if (!user.googleId) {
-        user.googleId = googleId;
-      }
       if (resolvedName && user.name !== resolvedName) {
         user.name = resolvedName;
       }
@@ -116,12 +149,7 @@ export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => as
       success: true,
       message: 'Google login successful',
       token,
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        profilePicture: user.profilePicture,
-      },
+      user: formatSafeUser(user),
     });
   } catch (error) {
     if (error && error.code === 11000) {
@@ -147,3 +175,41 @@ export const createGoogleAuthHandler = (verifyToken = verifyGoogleIdToken) => as
 };
 
 export const googleAuth = createGoogleAuthHandler();
+
+export const getCurrentUser = async (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized',
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    user: formatSafeUser(req.user),
+  });
+};
+
+export const logoutUser = async (req, res) => {
+  try {
+    if (!req.userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized',
+      });
+    }
+
+    await User.findByIdAndUpdate(req.userId, { $inc: { tokenVersion: 1 } });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Logged out successfully',
+    });
+  } catch (error) {
+    console.error('Logout error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to complete logout. Please try again.',
+    });
+  }
+};

@@ -40,7 +40,16 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const existingToken = getAuthToken();
+    if (existingToken) {
+      try {
+        await api.post('/auth/logout');
+      } catch {
+        clearAuthStorage();
+      }
+    }
+
     clearAuthStorage();
     setUser(null);
     setSessionExpired(false);
@@ -55,23 +64,49 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    const restoreSession = () => {
+    let isMounted = true;
+
+    const restoreSession = async () => {
       const storedToken = getAuthToken();
       const storedUser = getUser();
 
-      if (storedToken && storedUser && isTokenValid(storedToken)) {
-        setUser(storedUser);
-        setSessionExpired(false);
-      } else {
+      if (!storedToken || !storedUser || !isTokenValid(storedToken)) {
         if (storedToken || storedUser) {
           clearAuthStorage();
           if (storedToken && !isTokenValid(storedToken)) {
-            setSessionExpired(true);
+            if (isMounted) setSessionExpired(true);
           }
         }
-        setUser(null);
+        if (isMounted) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
       }
-      setLoading(false);
+
+      try {
+        const response = await api.get('/auth/me');
+        if (isMounted && response?.data?.success && response?.data?.user) {
+          saveUser(response.data.user);
+          setUser(response.data.user);
+          setSessionExpired(false);
+        }
+      } catch (err) {
+        if (!isMounted) return;
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          clearAuthStorage();
+          setUser(null);
+          setSessionExpired(true);
+        } else {
+          setUser(storedUser);
+          setSessionExpired(false);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
     };
 
     restoreSession();
@@ -83,7 +118,10 @@ export function AuthProvider({ children }) {
     };
 
     window.addEventListener('smartspend:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('smartspend:unauthorized', handleUnauthorized);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('smartspend:unauthorized', handleUnauthorized);
+    };
   }, []);
 
   const loginWithGoogle = useCallback(async (idToken) => {

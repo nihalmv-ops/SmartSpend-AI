@@ -13,10 +13,14 @@ export default function Header({ onMenuClick, onOpenAddModal }) {
   const userName = user?.name || 'User';
   const userEmail = user?.email || '';
   const avatarLetter = userName.charAt(0).toUpperCase();
-  const showProfileImage = Boolean(user?.profilePicture && !imageError);
+  const safeAvatarUrl =
+    typeof user?.profilePicture === 'string' && /^https?:\/\//i.test(user.profilePicture)
+      ? user.profilePicture
+      : '';
+  const showProfileImage = Boolean(safeAvatarUrl && !imageError);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login', { replace: true });
   };
 
@@ -84,7 +88,8 @@ export default function Header({ onMenuClick, onOpenAddModal }) {
             <div className="flex items-center gap-2.5">
               {showProfileImage ? (
                 <img
-                  src={user.profilePicture}
+                  key={safeAvatarUrl}
+                  src={safeAvatarUrl}
                   alt={userName}
                   referrerPolicy="no-referrer"
                   onError={() => setImageError(true)}
